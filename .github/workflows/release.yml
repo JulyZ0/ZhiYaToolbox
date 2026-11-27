@@ -1,0 +1,210 @@
+name: Release
+
+# 只在推送形如 v1.2.0 的标签时触发。
+# 普通分支推送 / PR 一律不跑 —— 构建与发布都由标签驱动。
+on:
+  push:
+    tags:
+      - 'v*'
+
+# 创建 Release 并上传产物需要写权限
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: 构建并发布
+    runs-on: windows-latest
+
+    steps:
+      # ---------- 1) 校验标签格式 ----------
+      - name: 校验标签格式
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          Write-Host "标签: $tag"
+
+          # 严格要求 v主.次.修订，避免把 v1.2 / vbeta 之类误当版本号
+          if ($tag -notmatch '^v(\d+)\.(\d+)\.(\d+)$') {
+            Write-Host "::error::标签格式必须是 v主版本.次版本.修订号（例如 v1.2.0），当前为 '$tag'"
+            exit 1
+          }
+
+          $version = $Matches[1] + "." + $Matches[2] + "." + $Matches[3]
+          Write-Host "版本号: $version"
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag"         >> $env:GITHUB_OUTPUT
+
+      - name: 取出源码
+        uses: actions/checkout@v4
+
+      # ---------- 2) 环境 ----------
+      - name: 安装 .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: 显示 SDK 信息
+        run: dotnet --info
+
+      # ---------- 3) 还原与构建 ----------
+      - name: 还原依赖
+        run: dotnet restore ZhiYaToolbox.Wpf/ZhiYaToolbox.Wpf.csproj -r win-x64
+
+      - name: 构建
+        run: >
+          dotnet build ZhiYaToolbox.Wpf/ZhiYaToolbox.Wpf.csproj
+          -c Release
+          -r win-x64
+          --no-restore
+          -p:Version=${{ steps.ver.outputs.version }}
+          -p:FileVersion=${{ steps.ver.outputs.version }}.0
+          -p:AssemblyVersion=${{ steps.ver.outputs.version }}.0
+
+      # ---------- 4) 自检（不产生系统改动）----------
+      - name: 派生自检 — 功能派发
+        shell: pwsh
+        run: |
+          $exe = "ZhiYaToolbox.Wpf\bin\Release\net8.0-windows\win-x64\ZhiYaToolbox.exe"
+          if (-not (Test-Path $exe)) { Write-Host "::error::构建产物不存在: $exe"; exit 1 }
+          & $exe --dispatch-audit
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::派发自检发现未接入功能，见 dispatch_audit.log"
+            Get-Content (Join-Path (Split-Path $exe) "dispatch_audit.log") -Encoding UTF8
+            exit 1
+          }
+          Get-Content (Join-Path (Split-Path $exe) "dispatch_audit.log") -Encoding UTF8
+
+      - name: 派生自检 — 动作健康
+        shell: pwsh
+        run: |
+          $exe = "ZhiYaToolbox.Wpf\bin\Release\net8.0-windows\win-x64\ZhiYaToolbox.exe"
+          & $exe --repair-audit
+          $log = Join-Path (Split-Path $exe) "repair_audit.log"
+          Get-Content $log -Encoding UTF8
+          # 空实现或异常一律阻断发布
+          $bad = Select-String -Path $log -Pattern '^empty:\s*[1-9]|^throws:\s*[1-9]' -Encoding UTF8
+          if ($bad) {
+            Write-Host "::error::存在空实现或抛异常的动作，阻断发布"
+            exit 1
+          }
+
+      - name: 派生自检 — 覆盖率
+        shell: pwsh
+        run: |
+          $exe = "ZhiYaToolbox.Wpf\bin\Release\net8.0-windows\win-x64\ZhiYaToolbox.exe"
+          & $exe --coverage
+          $cov = Join-Path (Split-Path $exe) "coverage.txt"
+          Get-Content $cov -Encoding UTF8
+          $miss = Select-String -Path $cov -Pattern '^missing:\s*[1-9]' -Encoding UTF8
+          if ($miss) { Write-Host "::error::存在未实现功能"; exit 1 }
+
+      # ---------- 5) 发布单文件 ----------
+      - name: 发布单文件（自包含）
+        run: >
+          dotnet publish ZhiYaToolbox.Wpf/ZhiYaToolbox.Wpf.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none
+          -p:Version=${{ steps.ver.outputs.version }}
+          -p:FileVersion=${{ steps.ver.outputs.version }}.0
+          -p:AssemblyVersion=${{ steps.ver.outputs.version }}.0
+          -o build/out
+
+      # ---------- 6) 打包 ----------
+      - name: 组装发布包
+        shell: pwsh
+        run: |
+          $version = "${{ steps.ver.outputs.version }}"
+          $stage = "build/stage"
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+
+          Copy-Item "build/out/ZhiYaToolbox.exe" $stage
+          Copy-Item "README.md" $stage
+
+          # 把校验报告一起放进包，便于用户核对版本质量
+          $binDir = "ZhiYaToolbox.Wpf\bin\Release\net8.0-windows\win-x64"
+          foreach ($n in @("coverage.txt", "dispatch_audit.log", "repair_audit.log")) {
+            $p = Join-Path $binDir $n
+            if (Test-Path $p) { Copy-Item $p $stage }
+          }
+
+          $zip = "build/ZhiYaToolbox-$version-portable.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -CompressionLevel Optimal
+
+          $exe = Get-Item "build/out/ZhiYaToolbox.exe"
+          $zipItem = Get-Item $zip
+          Write-Host ("exe: {0:N2} MB  zip: {1:N2} MB" -f ($exe.Length/1MB), ($zipItem.Length/1MB))
+
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+        id: pack
+
+      - name: 生成校验值
+        shell: pwsh
+        run: |
+          $zip = "${{ steps.pack.outputs.zip }}"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "SHA256  $hash  $(Split-Path $zip -Leaf)" | Out-File -FilePath build/SHA256SUMS.txt -Encoding utf8
+          Get-Content build/SHA256SUMS.txt
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZhiYaToolbox-${{ steps.ver.outputs.version }}
+          path: |
+            ${{ steps.pack.outputs.zip }}
+            build/SHA256SUMS.txt
+          retention-days: 30
+
+      # ---------- 7) 创建 Release ----------
+      - name: 创建 GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $version = "${{ steps.ver.outputs.version }}"
+          $zip = "${{ steps.pack.outputs.zip }}"
+
+          $body = @"
+          ## 枝桠 系统工具箱 $tag
+
+          单文件自包含版本，目标机无需安装 .NET。
+
+          | 项 | 值 |
+          |---|---|
+          | 版本 | $version |
+          | 运行时 | .NET 8 / win-x64 / 自包含 |
+          | 构建 | GitHub Actions，由标签 ``$tag`` 触发 |
+
+          ### 下载后校验
+
+          ```
+          certutil -hashfile ZhiYaToolbox-$version-portable.zip SHA256
+          ```
+
+          与附件 ``SHA256SUMS.txt`` 比对。
+
+          ### 包内容
+
+          - ``ZhiYaToolbox.exe`` — 主程序（约 69 MB）
+          - ``README.md`` — 使用与构建说明
+          - ``coverage.txt`` / ``dispatch_audit.log`` / ``repair_audit.log`` — 本次构建的自检报告
+          "@
+
+          $body | Out-File -FilePath build/notes.md -Encoding utf8
+
+          gh release create $tag $zip build/SHA256SUMS.txt `
+            --title "枝桠 系统工具箱 $tag" `
+            --notes-file build/notes.md `
+            --verify-tag

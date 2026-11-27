@@ -1,0 +1,74 @@
+<Window x:Class="ZhiYaToolbox.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="枝桠 系统工具箱"
+        Height="760" Width="1120"
+        MinHeight="560" MinWidth="900"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource PageBrush}"
+        Foreground="{DynamicResource TextBrush}"
+        TextOptions.TextFormattingMode="Ideal"
+        UseLayoutRounding="True">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="228" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- 左侧导航 -->
+        <Border Grid.Column="0" Background="{DynamicResource NavBrush}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Orientation="Horizontal" Margin="18,20,18,14">
+                    <TextBlock Text="&#xEA18;" FontFamily="Segoe Fluent Icons"
+                               FontSize="18" VerticalAlignment="Center"
+                               Foreground="{DynamicResource GreenBrush}" />
+                    <StackPanel Margin="10,0,0,0">
+                        <TextBlock Text="枝桠" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}" />
+                        <TextBlock Text="系统工具箱" FontSize="11"
+                                   Foreground="{DynamicResource MutedBrush}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="NavHost" Grid.Row="1" />
+
+                <StackPanel Grid.Row="2" Margin="14,10,14,16">
+                    <Button Content="切换主题" Style="{StaticResource GhostButton}"
+                            Click="OnToggleTheme" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 右侧内容 -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Border x:Name="StatusBar" Grid.Row="0" Margin="28,16,28,0"
+                    CornerRadius="8" Padding="12,8" Visibility="Collapsed"
+                    Background="{DynamicResource TileBrush}">
+                <TextBlock x:Name="StatusText" FontSize="12"
+                           Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" />
+            </Border>
+
+            <ContentControl x:Name="ContentHost" Grid.Row="1" />
+
+            <Border Grid.Row="2" Padding="28,8,28,10">
+                <TextBlock x:Name="FootText" FontSize="11"
+                           Foreground="{DynamicResource MutedBrush}"
+                           Text="破坏性操作默认只做预览；服务仅停止+禁用，启动项可回滚。" />
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

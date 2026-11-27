@@ -1,0 +1,26 @@
+# ---- 构建产物 ----
+**/bin/
+**/obj/
+dist/
+publish/
+build/
+
+# ---- IDE / 本地设置 ----
+.vs/
+.vscode/
+*.user
+*.suo
+*.DotSettings.user
+
+# ---- 运行时生成的本地文件 ----
+文件名清单.txt
+枝桠-配置.ini
+*.log
+repair_audit_progress.log
+
+# ---- 系统 ----
+Thumbs.db
+desktop.ini
+.DS_Store
+
+.idea/*
