@@ -12,8 +12,6 @@ namespace ZhiYaToolbox;
 /// </summary>
 public sealed class ConfigStore
 {
-    public static ConfigStore Current { get; } = new();
-
     private const string FileName = "枝桠-配置.ini";
 
     private static readonly string LocalFile = Path.Combine(
@@ -21,6 +19,8 @@ public sealed class ConfigStore
     private static readonly string UserFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "ZhiYaToolbox", FileName);
+
+    public static ConfigStore Current { get; } = new();
 
     private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _defaults =
